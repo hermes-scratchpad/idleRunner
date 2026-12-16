@@ -1,0 +1,6 @@
+idleRunner
+idleRunner-tsan
+*.o
+sdl_wrapper/*.o
+sdl_wrapper/game
+sdl_wrapper/idleRunner

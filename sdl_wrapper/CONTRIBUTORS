@@ -1,0 +1,35 @@
+Panoptycus - Mitwirkende
+========================
+
+Ronny Barthmann  (https://github.com/RonnyBarthmann)
+  Projektinhaber und Entwickler. Panoptycus ist ein Fork von IdleManager
+  (https://github.com/RonnyBarthmann/IdleManager), ebenfalls von Ronny Barthmann
+  entwickelt. IdleManager ist die Grundbasis dieses Projekts: Spielidee, Aufbau
+  (SDL-Wrapper, Spielstand, Simulation, Item-System) und die von Hand geschriebene
+  Codebasis stammen von dort. Ronny entscheidet ueber Design, Balancing und Richtung,
+  testet jede Aenderung auf echter Hardware (Desktop, Android, UEFI) und gibt die
+  Aufgaben vor.
+
+Claude (Anthropic)  - KI-Assistent
+  Claude ist ein KI-Sprachmodell von Anthropic (https://www.anthropic.com), kein Mensch.
+  Rolle in diesem Projekt: Programmierassistent. Im Auftrag von Ronny hat Claude grosse
+  Teile des Codes dieses Forks geschrieben und umgebaut (u. a. prozedurale Grafiken,
+  Kartengenerator, Autopilot, Software-Renderer mit Streifen-Threads, Android-Anbindung,
+  Teile der UEFI-Portierung, Werkzeuge, Tests und diese Dokumentation), jeweils nach
+  Anweisung und mit Rueckmeldung durch Ronny. Commits dieser Arbeit tragen die Zeile
+  "Co-Authored-By: Claude".
+
+  KI-Hinweis (AI-Disclaimer): Dieser Fork ist stark KI-generierter Code ("vibe-coded",
+  aufbauend auf einer nicht vibe-codierten Basis). KI-Code kann Fehler, Sicherheitsluecken
+  oder unpassende Annahmen enthalten, auch wenn er getestet wurde. Er wurde nicht
+  vollstaendig von Menschen auditiert. Die Verantwortung fuer das Projekt, die
+  Veroeffentlichung und die Lizenzentscheidung liegt bei Ronny Barthmann. Die Aussagen
+  der Dokumentation wurden aus dem Quelltext abgeleitet; im Zweifel gilt der Quelltext.
+
+Drittprojekte (nicht Teil dieses Repositorys, werden nur gelinkt bzw. beim Bauen geladen):
+  SDL2 und SDL2_image (zlib-Lizenz, https://libsdl.org), zlib, auf Android die
+  Android-SDK/NDK-Werkzeuge; fuer UEFI LLVM/clang/lld, mtools, xorriso und (zum
+  Testen) OVMF/QEMU.
+
+Wer mitmachen moechte: Issues und Pull Requests auf GitHub sind willkommen. Bitte
+Aenderungen am Spielstandformat und am Balancing vorher mit Ronny abstimmen.
