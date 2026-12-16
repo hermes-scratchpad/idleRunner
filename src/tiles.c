@@ -322,7 +322,9 @@ static struct {
 
     _Atomic int running;
     _Atomic uint64_t seed;
-    int viewW;
+    _Atomic int viewW;            /* sichtbare Breite; main-Thread kann sie
+                                     zur Laufzeit ändern (Fensterresize) ->
+                                     Generierungsgrenze folgt sofort */
 
     /* Manager-lokal (nur Manager-Thread schreibt): */
     int64_t lowestAlive;
@@ -419,7 +421,8 @@ static void ensure_range(int64_t camX)
 
     int64_t first = (camX - 2 * W) / W;
     if (first < 0) first = 0;
-    int64_t last = (camX + G.viewW + 3 * W) / W; /* ~1,5 Bilder lookahead */
+    int64_t last = (camX + atomic_load(&G.viewW) + 3 * W) / W; /* ~1,5 Bilder lookahead;
+                                     viewW ist atomar -> folgt live der Fensterbreite */
 
     uint64_t seed = atomic_load(&G.seed);
     for (int64_t c = first; c <= last; c++) {
@@ -554,7 +557,7 @@ void TileManager_Start(int nWorkers, uint64_t seed, int viewW)
 {
     if (atomic_load(&G.running)) return;
     if (viewW <= 0) viewW = 1280;
-    G.viewW = viewW;
+    atomic_store(&G.viewW, viewW);
     atomic_store(&G.seed, seed);
 
     if (nWorkers <= 0) {
@@ -637,6 +640,14 @@ void TileManager_Request(int64_t camX)
 {
     if (!atomic_load(&G.running)) return;
     push_cmd(CMD_REQUEST, camX, 0);
+}
+
+/* Fensterbreite (Weltpixel) zur Laufzeit ändern: die rechte
+ * Generierungsgrenze (Lookahead) folgt sofort. Atomar -> thread-sicher;
+ * der Manager liest G.viewW in jedem ensure_range(). */
+void TileManager_SetViewW(int viewW)
+{
+    if (viewW > 0) atomic_store(&G.viewW, viewW);
 }
 
 void TileManager_Restart(uint64_t newSeed)

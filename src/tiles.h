@@ -83,8 +83,15 @@ void TileManager_Start(int nWorkers, uint64_t seed, int viewW);
 void TileManager_Stop(void);
 
 /* Hauptthread -> Verwaltungs-Thread: "Sorge fuer Tiles im Bereich um camX
- * (Kamera-X in Weltpixeln, >= 0)". Non-blockierend (Queue-Push). */
+ * (Kamera-X in Weltpixeln, >= 0)" anfragen. Non-blockierend (Queue-Push). */
 void TileManager_Request(int64_t camX);
+
+/* Hauptthread -> Verwaltungs-Thread: sichtbare Fensterbreite (in Weltpixeln)
+ * AENDERN. Der Manager nutzt viewW als rechte Generierungsgrenze (Lookahead).
+ * Atomar gespeichert; der Manager liest den Wert in jedem ensure_range().
+ * So folgt die Generierung live jeder Fensterbreiten-Änderung — kein
+ * "nicht generierter Bereich" mehr bei sehr breiten Fenstern. */
+void TileManager_SetViewW(int viewW);
 
 /* Hauptthread -> Verwaltungs-Thread: neues Welt-Seed; alle Slots werden
  * geleert (Generationen invalidieren laufende Auftraege). */

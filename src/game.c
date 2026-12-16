@@ -45,6 +45,24 @@
 
 /* ------------------------------- Globales ------------------------------- */
 static int    winW = 1280, winH = 720;
+
+/* --------------------------- Höhen-Skalierung ---------------------------
+ * Das Spiel skaliert uniform mit der FensterHÖHE: gS = winH / BASE_WIN_H.
+ * Bei 720 px Höhe ist gS = 1 (Originalgröße); bei 1440 px alles 2x usw.
+ *
+ * - Alle Welt->Bildschirm-Umrechnungen multiplizieren Weltpixel mit gS
+ *   (SC() für Längen, SWY() für Höhen über dem Grund). Tiles bleiben
+ *   quadratisch; das Gameplay rechnet unverändert in Weltpixeln.
+ * - In der Breite wird einfach "erweitert": sichtbar sind winW/gS Weltpixel;
+ *   ein breiteres Fenster zeigt mehr Welt (wie bisher, nur skaliert).
+ * - Physik, KI und Tile-Pipeline rechnen ausschließlich in Weltpixeln und
+ *   wissen nichts von der Fenstergröße -> gameplay-auflösungsunabhängig.
+ * ------------------------------------------------------------------------ */
+#define BASE_WIN_H 720.0
+#define SC(v)   ((int)((v) * gS + 0.5))    /* Welt-Länge -> Bildschirm-Pixel */
+#define SWY(wy) ((int)(winH - (wy) * gS))  /* Welthöhe über Grund -> Bildschirm-y */
+static double gS = 1.0;                      /* wird pro Frame aus winH gesetzt */
+
 static double camX = 0.0;
 static double tNow = 0.0, frameDt = 0.0;
 static int debugMode = 0;
@@ -89,9 +107,10 @@ static int entN = 0;
 
 static void update_view(void)
 {
+    const double visW = winW / gS;   /* sichtbare Weltbreite in Weltpixeln */
     int64_t c0 = (int64_t)((camX - 64) / CHUNK_PX_W);
     if (c0 < 0) c0 = 0;
-    int64_t c1 = (int64_t)((camX + winW + 64) / CHUNK_PX_W);
+    int64_t c1 = (int64_t)((camX + visW + 64) / CHUNK_PX_W);
     int n = (int)(c1 - c0 + 1);
     if (n > 32) n = 32;
 
@@ -290,8 +309,8 @@ static void fillCircle(int cx, int cy, int r, int c)
 
 static void draw_orb(int cx, int cy, int r, int core, int glow)
 {
-    fillCircle(cx, cy, r + 10, glow);
-    fillCircle(cx, cy, r + 5, RGB((Red(glow) + 255) / 2, (Green(glow) + 255) / 2, (Blue(glow) + 255) / 2));
+    fillCircle(cx, cy, r + SC(10), glow);
+    fillCircle(cx, cy, r + SC(5), RGB((Red(glow) + 255) / 2, (Green(glow) + 255) / 2, (Blue(glow) + 255) / 2));
     fillCircle(cx, cy, r, core);
 }
 
@@ -321,7 +340,7 @@ static void draw_sun_moon(double t)
         int sx = (int)(winW * (0.08 + 0.84 * prog));
         int sy = (int)(winH * 0.78 - sin(prog * IDLE_PI) * winH * 0.56);
         int a = (int)(200 * dayF);
-        draw_orb(sx, sy, 26, RGBA(255, 236, 160, a), RGBA(255, 200, 90, a / 5));
+        draw_orb(sx, sy, SC(26), RGBA(255, 236, 160, a), RGBA(255, 200, 90, a / 5));
     }
     /* Mond: halbe Phase versetzt */
     double mc = fmod(cyc + 2.0, 4.0);
@@ -330,7 +349,7 @@ static void draw_sun_moon(double t)
         int sx = (int)(winW * (0.08 + 0.84 * prog));
         int sy = (int)(winH * 0.78 - sin(prog * IDLE_PI) * winH * 0.56);
         int a = (int)(210 * starF);
-        if (a > 6) draw_orb(sx, sy, 18, RGBA(226, 232, 240, a), RGBA(150, 170, 210, a / 5));
+        if (a > 6) draw_orb(sx, sy, SC(18), RGBA(226, 232, 240, a), RGBA(150, 170, 210, a / 5));
     }
 }
 
@@ -341,17 +360,15 @@ static const int CLOUD_BLOBS[5][3] = {
 static void draw_clouds(double t)
 {
     for (int i = 0; i < 12; i++) {
-        double sx = fmod(clouds[i].x0 - camX * 0.18 - t * clouds[i].spd, (double)(winW + 360)) - 180.0;
-        int cy = (int)clouds[i].y;
-        int sc = (int)(clouds[i].sc * 10);
+        double sx = fmod(clouds[i].x0 - camX * 0.18 - t * clouds[i].spd, (double)(winW + SC(360))) - SC(180);
+        int cy = SC(clouds[i].y);
         int a = 120 + (int)(60 * dayF);
         for (int b = 0; b < 5; b++) {
-            int r = (int)(CLOUD_BLOBS[b][2] * clouds[i].sc);
-            int ox = (int)(sx + CLOUD_BLOBS[b][0] * clouds[i].sc);
-            int oy = cy + (int)(CLOUD_BLOBS[b][1] * clouds[i].sc);
+            int r = SC(CLOUD_BLOBS[b][2] * clouds[i].sc);
+            int ox = (int)(sx + CLOUD_BLOBS[b][0] * clouds[i].sc * gS);
+            int oy = cy + (int)(CLOUD_BLOBS[b][1] * clouds[i].sc * gS);
             fillCircle(ox, oy, r, RGBA(Red(cloudC), Green(cloudC), Blue(cloudC), a));
         }
-        (void)sc;
     }
 }
 
@@ -414,7 +431,7 @@ static void update_parts(double dt)
     ambT -= dt;
     if (ambT <= 0) {
         ambT = 0.22 + g01() * 0.3;
-        spawn_part(camX + g01() * winW, g01() * winH * 0.8 + 40,
+        spawn_part(camX + g01() * (winW / gS), g01() * (winH / gS) * 0.8 + 40,
                    -14.0 - g01() * 10.0, -6.0 - g01() * 8.0,
                    3.5, RGBA(255, 255, 255, 36), 2, 0);
     }
@@ -426,8 +443,9 @@ static void draw_parts(void)
         if (parts[i].life <= 0) continue;
         double fr = parts[i].life / parts[i].maxLife;
         int a = (int)((parts[i].c & 255) * fr);   /* Alpha liegt im unteren Byte */
-        FillRect((int)(parts[i].x - camX), (int)(winH - parts[i].y),
-                 parts[i].size, parts[i].size, (parts[i].c & ~255) | (a & 255));
+        int sz = SC(parts[i].size); if (sz < 1) sz = 1;
+        FillRect(SC(parts[i].x - camX), SWY(parts[i].y), sz, sz,
+                 (parts[i].c & ~255) | (a & 255));
     }
 }
 
@@ -471,7 +489,7 @@ static void player_die(void)
 
 static void respawn_player(void)
 {
-    int64_t c0 = (int64_t)((camX + winW * 0.2) / TILE_PX);
+    int64_t c0 = (int64_t)((camX + (winW / gS) * 0.2) / TILE_PX);
     if (c0 < 1) c0 = 1;
     for (int64_t c = c0; c < c0 + 200; c++) {
         int h, sp;
@@ -489,7 +507,7 @@ static void respawn_player(void)
         }
     }
     /* Not fallback (sollte nie passieren) */
-    P.x = camX + winW * 0.5;
+    P.x = camX + (winW / gS) * 0.5;
     P.y = BASE_H * TILE_PX;
     P.vy = 0; P.grounded = 1; P.alive = 1; P.invuln = 0.8;
 }
@@ -720,13 +738,14 @@ static void ai_update(void)
 static void draw_spikes_col(int sx, int surfY)
 {
     int c1 = spikeC, c2 = shadeC(spikeC, 0.62);
+    int h = SC(4); if (h < 1) h = 1;
     for (int s = 0; s < 3; s++) {
-        int bx = sx + 3 + s * 10;
+        int bx = sx + SC(3) + s * SC(10);
         for (int r = 0; r < 5; r++) {
-            int w = 8 - r * 1;
-            FillRect(bx + (8 - w) / 2, surfY - 2 - (r + 1) * 4, w, 4, (r < 2) ? c1 : c2);
+            int w = SC(8 - r); if (w < 1) w = 1;
+            FillRect(bx + (SC(8) - w) / 2, surfY - SC(2) - (r + 1) * h, w, h, (r < 2) ? c1 : c2);
         }
-        FillRect(bx + 3, surfY - 22, 2, 2, RGB(235, 240, 245));
+        FillRect(bx + SC(3), surfY - SC(22), SC(2), SC(2), RGB(235, 240, 245));
     }
 }
 
@@ -736,38 +755,38 @@ static void draw_deco(int type, int sx, int surfY, double t, int64_t worldCol)
 {
     switch (type) {
     case 1: { /* Baum */
-        int sway = (int)(sin(t * 1.3 + worldCol * 0.9) * 2);
-        FillRect(sx + 13, surfY - 16, 6, 16, trunkC);
-        FillRect(sx + 4 + sway, surfY - 34, 24, 10, shadeC(grassC, 0.8));
-        FillRect(sx + 7 + sway, surfY - 40, 18, 8, shadeC(grassC, 0.65));
-        FillRect(sx + 10 + sway, surfY - 44, 12, 6, shadeC(grassC, 0.9));
+        int sway = (int)(sin(t * 1.3 + worldCol * 0.9) * 2 * gS);
+        FillRect(sx + SC(13), surfY - SC(16), SC(6), SC(16), trunkC);
+        FillRect(sx + SC(4) + sway, surfY - SC(34), SC(24), SC(10), shadeC(grassC, 0.8));
+        FillRect(sx + SC(7) + sway, surfY - SC(40), SC(18), SC(8), shadeC(grassC, 0.65));
+        FillRect(sx + SC(10) + sway, surfY - SC(44), SC(12), SC(6), shadeC(grassC, 0.9));
         break; }
     case 2: /* Busch */
-        FillRect(sx + 6, surfY - 9, 20, 9, shadeC(grassC, 0.72));
-        FillRect(sx + 9, surfY - 13, 14, 5, shadeC(grassC, 0.85));
+        FillRect(sx + SC(6), surfY - SC(9), SC(20), SC(9), shadeC(grassC, 0.72));
+        FillRect(sx + SC(9), surfY - SC(13), SC(14), SC(5), shadeC(grassC, 0.85));
         break;
     case 3: { /* Blume */
         int col = (int)(fabs(sin((double)worldCol * 2.7)) * 4);
         if (col > 3) col = 3;
-        FillRect(sx + 15, surfY - 9, 2, 9, shadeC(grassC, 0.8));
-        FillRect(sx + 12, surfY - 14, 8, 6, shadeC(FLOWER_C[col], 0.5 + 0.5 * dayF));
-        FillRect(sx + 14, surfY - 12, 4, 2, shadeC(COL6(0xF8E878), 0.5 + 0.5 * dayF));
+        FillRect(sx + SC(15), surfY - SC(9), SC(2), SC(9), shadeC(grassC, 0.8));
+        FillRect(sx + SC(12), surfY - SC(14), SC(8), SC(6), shadeC(FLOWER_C[col], 0.5 + 0.5 * dayF));
+        FillRect(sx + SC(14), surfY - SC(12), SC(4), SC(2), shadeC(COL6(0xF8E878), 0.5 + 0.5 * dayF));
         break; }
     case 4: /* Stein */
-        FillRect(sx + 8, surfY - 7, 16, 7, stoneC);
-        FillRect(sx + 10, surfY - 9, 10, 3, shadeC(stoneC, 1.15));
+        FillRect(sx + SC(8), surfY - SC(7), SC(16), SC(7), stoneC);
+        FillRect(sx + SC(10), surfY - SC(9), SC(10), SC(3), shadeC(stoneC, 1.15));
         break;
     case 5: { /* hohes Gras */
-        int sway = (int)(sin(t * 2.1 + worldCol) * 2);
-        FillRect(sx + 8 + sway, surfY - 12, 2, 12, shadeC(grassC, 0.9));
-        FillRect(sx + 15 + sway / 2, surfY - 15, 2, 15, shadeC(grassC, 0.75));
-        FillRect(sx + 22 + sway, surfY - 10, 2, 10, shadeC(grassC, 0.9));
+        int sway = (int)(sin(t * 2.1 + worldCol) * 2 * gS);
+        FillRect(sx + SC(8) + sway, surfY - SC(12), SC(2), SC(12), shadeC(grassC, 0.9));
+        FillRect(sx + SC(15) + sway / 2, surfY - SC(15), SC(2), SC(15), shadeC(grassC, 0.75));
+        FillRect(sx + SC(22) + sway, surfY - SC(10), SC(2), SC(10), shadeC(grassC, 0.9));
         break; }
     case 6: /* Pilz */
-        FillRect(sx + 14, surfY - 6, 4, 6, shadeC(COL6(0xE8DCC8), 0.6 + 0.4 * dayF));
-        FillRect(sx + 10, surfY - 11, 12, 5, shadeC(COL6(0xC83838), 0.6 + 0.4 * dayF));
-        FillRect(sx + 12, surfY - 10, 2, 2, shadeC(COL6(0xF8F0E0), 0.7 + 0.3 * dayF));
-        FillRect(sx + 18, surfY - 9, 2, 2, shadeC(COL6(0xF8F0E0), 0.7 + 0.3 * dayF));
+        FillRect(sx + SC(14), surfY - SC(6), SC(4), SC(6), shadeC(COL6(0xE8DCC8), 0.6 + 0.4 * dayF));
+        FillRect(sx + SC(10), surfY - SC(11), SC(12), SC(5), shadeC(COL6(0xC83838), 0.6 + 0.4 * dayF));
+        FillRect(sx + SC(12), surfY - SC(10), SC(2), SC(2), shadeC(COL6(0xF8F0E0), 0.7 + 0.3 * dayF));
+        FillRect(sx + SC(18), surfY - SC(9), SC(2), SC(2), shadeC(COL6(0xF8F0E0), 0.7 + 0.3 * dayF));
         break;
     default: break;
     }
@@ -776,13 +795,13 @@ static void draw_deco(int type, int sx, int surfY, double t, int64_t worldCol)
 static void draw_coin(double cxS, double cyS, double phase, double t)
 {
     double wf = fabs(cos(t * 4.5 + phase));
-    int w = (int)(3 + 11 * wf);
-    int bob = (int)(sin(t * 3.1 + phase) * 3);
+    int w = SC(3 + 11 * wf); if (w < 1) w = 1;
+    int bob = SC(sin(t * 3.1 + phase) * 3);
     int x = (int)(cxS - w / 2.0);
-    int y = (int)(cyS - 8 + bob);
-    FillRect(x, y, w, 16, RGB(232, 196, 64));
-    FillRect(x, y, w, 3, RGB(248, 228, 140));
-    if (w > 8) FillRect(x + 1, y + 4, 2, 8, RGB(178, 138, 40));
+    int y = (int)(cyS - SC(8) + bob);
+    FillRect(x, y, w, SC(16), RGB(232, 196, 64));
+    FillRect(x, y, w, SC(3), RGB(248, 228, 140));
+    if (w > SC(8)) FillRect(x + 1, y + SC(4), SC(2), SC(8), RGB(178, 138, 40));
 }
 
 static void draw_player(double t)
@@ -790,17 +809,19 @@ static void draw_player(double t)
     if (!P.alive) return;
     if (P.invuln > 0 && fmod(t, 0.16) < 0.08) return; /* Respawn-Blinken */
 
-    double feetS = winH - P.y;
-    double bx = P.x - camX;
+    /* Welt -> Bildschirm: y ist Hoehe ueber Grund, alle Längen * gS */
+    double feetS = winH - P.y * gS;
+    double bx = (P.x - camX) * gS;
+    double pw = PLAYER_W * gS;              /* Spielerbreite auf dem Screen */
     double ph = P.runPhase;
-    double legA = P.grounded ? sin(ph) * 4 : 2.5;
-    double legB = P.grounded ? -legA : 2.5;
-    double bob = P.grounded ? fabs(sin(ph)) * 2 : 0;
+    double legA = (P.grounded ? sin(ph) * 4 : 2.5) * gS;
+    double legB = P.grounded ? -legA : 2.5 * gS;
+    double bob = (P.grounded ? fabs(sin(ph)) * 2 : 0) * gS;
     double hF = 1.0 - 0.20 * P.squash + (P.grounded ? 0.0 : (P.vy > 0 ? 0.10 : 0.0));
     double wF = 1.0 + 0.16 * P.squash - (P.grounded ? 0.0 : (P.vy > 0 ? 0.05 : 0.0));
 
-    double bodyH = 26 * hF;
-    double bodyW = 18 * wF;
+    double bodyH = 26 * hF * gS;
+    double bodyW = 18 * wF * gS;
     double topY = feetS - bodyH - bob;
     int bodyC = RGB(26, 28, 38);
     int bellyC = RGB(238, 240, 244);
@@ -808,27 +829,27 @@ static void draw_player(double t)
 
     /* Schatten */
     if (P.grounded)
-        FillRect((int)bx - 2, (int)feetS - 1, (int)PLAYER_W + 4, 3, RGBA(0, 0, 0, 60));
+        FillRect((int)bx - SC(2), (int)feetS - 1, SC(PLAYER_W) + SC(4), SC(3), RGBA(0, 0, 0, 60));
 
     /* Koerper + Kopfkoepel */
-    FillRect((int)(bx + (PLAYER_W - bodyW) / 2), (int)topY, (int)bodyW, (int)bodyH + 1, bodyC);
-    FillRect((int)(bx + 3), (int)(topY - 4), (int)(bodyW - 6), 6, bodyC);
+    FillRect((int)(bx + (pw - bodyW) / 2), (int)topY, (int)bodyW, (int)bodyH + 1, bodyC);
+    FillRect((int)(bx + SC(3)), (int)(topY - SC(4)), (int)(bodyW - SC(6)), SC(6), bodyC);
     /* Bauch */
-    FillRect((int)(bx + (PLAYER_W - bodyW * 0.55) / 2), (int)(topY + 8),
-             (int)(bodyW * 0.55), (int)(bodyH - 11), bellyC);
+    FillRect((int)(bx + (pw - bodyW * 0.55) / 2), (int)(topY + SC(8)),
+             (int)(bodyW * 0.55), (int)(bodyH - SC(11)), bellyC);
     /* Auge */
-    int ex = (int)(bx + bodyW - 5), ey = (int)(topY + 1);
-    FillRect(ex, ey, 5, 5, RGB(255, 255, 255));
-    FillRect(ex + 2, ey + 1, 2, 3, RGB(12, 12, 18));
+    int ex = (int)(bx + bodyW - SC(5)), ey = (int)(topY + SC(1));
+    FillRect(ex, ey, SC(5), SC(5), RGB(255, 255, 255));
+    FillRect(ex + SC(2), ey + SC(1), SC(2), SC(3), RGB(12, 12, 18));
     /* Schnabel (nach rechts) */
-    FillRect((int)(bx + bodyW - 2), (int)(topY + 6), 7, 3, beakC);
-    FillRect((int)(bx + bodyW), (int)(topY + 9), 4, 2, beakC);
+    FillRect((int)(bx + bodyW - SC(2)), (int)(topY + SC(6)), SC(7), SC(3), beakC);
+    FillRect((int)(bx + bodyW), (int)(topY + SC(9)), SC(4), SC(2), beakC);
     /* Flosse */
-    double fs = P.grounded ? sin(ph) * 3 : (P.vy > 0 ? -4 : 3);
-    FillRect((int)(bx - 1), (int)(topY + 10 + fs), 4, 9, bodyC);
+    double fs = (P.grounded ? sin(ph) * 3 : (P.vy > 0 ? -4 : 3)) * gS;
+    FillRect((int)(bx - SC(1)), (int)(topY + SC(10) + fs), SC(4), SC(9), bodyC);
     /* Fusze */
-    FillRect((int)(bx + 1 + legA), (int)(feetS - 3), 7, 4, beakC);
-    FillRect((int)(bx + PLAYER_W - 8 + legB), (int)(feetS - 3), 7, 4, beakC);
+    FillRect((int)(bx + SC(1) + legA), (int)(feetS - SC(3)), SC(7), SC(4), beakC);
+    FillRect((int)(bx + pw - SC(8) + legB), (int)(feetS - SC(3)), SC(7), SC(4), beakC);
 }
 
 static int qhist[120];
@@ -926,10 +947,11 @@ static void render(double t)
     draw_starfield(t);
     draw_sun_moon(t);
     draw_clouds(t);
-    draw_hill_layer(0.22, winH * 0.58, 34, 22, 8, hillFarC, 8);
-    draw_hill_layer(0.45, winH * 0.70, 52, 30, 10, hillNearC, 8);
+    draw_hill_layer(0.22, winH * 0.58, 34 * gS, 22 * gS, 8 * gS, hillFarC, 8);
+    draw_hill_layer(0.45, winH * 0.70, 52 * gS, 30 * gS, 10 * gS, hillNearC, 8);
 
-    /* Terrain: sichtbare Chunks */
+    /* Terrain: sichtbare Chunks (Längen * gS -> skaliert mit der Fensterhöhe) */
+    int tw = SC(TILE_PX); if (tw < 1) tw = 1;
     for (int i = 0; i < entN; i++) {
         const ChunkData *cd = &ent[i].cd;
         int64_t baseWx = ent[i].idx * CHUNK_COLS;
@@ -937,41 +959,42 @@ static void render(double t)
             int h = cd->height[c];
             if (h <= 0) continue;
             int worldCol = (int)(baseWx + c);
-            int sx = worldCol * TILE_PX - (int)camX;
-            if (sx < -TILE_PX || sx > winW) continue;
-            int surfY = winH - h * TILE_PX;
+            int sx = SC((double)worldCol * TILE_PX - camX);
+            if (sx < -tw || sx > winW) continue;
+            int surfY = SWY((double)h * TILE_PX);
 
-            FillRect(sx, surfY, TILE_PX, winH - surfY, dirtC);
-            if (winH - surfY > 96)
-                FillRect(sx, surfY + 96, TILE_PX, winH - surfY - 96, dirtDeepC);
-            FillRect(sx, surfY, TILE_PX, 5, grassC);
-            FillRect(sx, surfY, TILE_PX, 2, grassHiC);
+            FillRect(sx, surfY, tw, winH - surfY, dirtC);
+            if (winH - surfY > SC(96))
+                FillRect(sx, surfY + SC(96), tw, winH - surfY - SC(96), dirtDeepC);
+            FillRect(sx, surfY, tw, SC(5), grassC);
+            FillRect(sx, surfY, tw, SC(2), grassHiC);
 
             /* Kantenabschattung gegen niedrigere Nachbarn / Gräben */
+            int ew = SC(3); if (ew < 1) ew = 1;
             int hl, hr;
             if (world_col((int64_t)worldCol - 1, &hl, NULL) >= 0 && hl >= 0 && hl < h)
-                FillRect(sx, surfY, 3, winH - surfY, shadeC(dirtC, 0.55));
+                FillRect(sx, surfY, ew, winH - surfY, shadeC(dirtC, 0.55));
             if (world_col((int64_t)worldCol + 1, &hr, NULL) >= 0 && hr >= 0 && hr < h)
-                FillRect(sx + TILE_PX - 3, surfY, 3, winH - surfY, shadeC(dirtC, 0.55));
+                FillRect(sx + tw - ew, surfY, ew, winH - surfY, shadeC(dirtC, 0.55));
 
             if ((cd->spikeMask >> c) & 1) draw_spikes_col(sx, surfY);
             if (cd->deco[c]) draw_deco(cd->deco[c], sx, surfY, t, worldCol);
         }
         /* Plattformen */
         for (int p = 0; p < cd->nPlats; p++) {
-            int x = (int)((baseWx + cd->platCol[p]) * TILE_PX - camX);
-            int w = cd->platLen[p] * TILE_PX;
-            int sy = winH - cd->platRow[p] * TILE_PX;
-            FillRect(x, sy, w, 8, stoneC);
-            FillRect(x, sy, w, 3, grassC);
-            FillRect(x, sy + 8, w, 4, RGBA(0, 0, 0, 46));
+            int x = SC((double)(baseWx + cd->platCol[p]) * TILE_PX - camX);
+            int w = SC(cd->platLen[p] * TILE_PX); if (w < 1) w = 1;
+            int sy = SWY((double)cd->platRow[p] * TILE_PX);
+            FillRect(x, sy, w, SC(8), stoneC);
+            FillRect(x, sy, w, SC(3), grassC);
+            FillRect(x, sy + SC(8), w, SC(4), RGBA(0, 0, 0, 46));
         }
         /* Muenzen (nur nicht eingesammelte) */
         for (int j = 0; j < cd->nCoins; j++) {
             if (ent[i].taken & (1u << j)) continue;
-            double cxS = (baseWx + cd->coinCol[j]) * TILE_PX + 16 - camX;
-            double cyS = winH - ((double)cd->coinRow[j] * TILE_PX + 16);
-            if (cxS < -32 || cxS > winW + 32) continue;
+            double cxS = SC((double)(baseWx + cd->coinCol[j]) * TILE_PX + 16 - camX);
+            double cyS = SWY((double)cd->coinRow[j] * TILE_PX + 16);
+            if (cxS < -SC(32) || cxS > winW + SC(32)) continue;
             draw_coin(cxS, cyS, cd->coinCol[j] * 0.7 + cd->coinRow[j] * 1.3, t);
         }
     }
@@ -996,6 +1019,8 @@ void GameMain(const GameConfig *cfg)
 
     winW = WindowWidth();
     winH = WindowHeight();
+    gS = winH / BASE_WIN_H;          /* Höhen-Skalierung: 1.0 bei 720px Höhe */
+    if (gS < 0.2) gS = 0.2;
 
     {
         const char *e = getenv("IDLE_RUNNER_NOAI");
@@ -1030,6 +1055,7 @@ void GameMain(const GameConfig *cfg)
     double prev = t0, acc = 0.0;
     const double H = 1.0 / 120.0;
     int quit = 0;
+    int reqViewW = 0;                   /* letzte an den Manager gemeldete Fensterbreite */
     int64_t shotI = 0;
     double lastShot = -1e9;
     qhistN = 0;
@@ -1045,6 +1071,12 @@ void GameMain(const GameConfig *cfg)
 
         winW = WindowWidth();
         winH = WindowHeight();
+        gS = winH / BASE_WIN_H;          /* Spiel skaliert mit der Fensterhöhe */
+        if (gS < 0.2) gS = 0.2;
+        if (winW != reqViewW) {           /* Generierungsgrenze folgt der Breite */
+            TileManager_SetViewW(winW);
+            reqViewW = winW;
+        }
 
         /* Eingabe */
         int k = GetKey();
@@ -1075,8 +1107,9 @@ void GameMain(const GameConfig *cfg)
         if (steps >= 10) acc = 0;
         update_parts(dt);
 
-        /* Kamera: monoton nach rechts (kein Backtracking) */
-        double target = P.x - winW * 0.35;
+        /* Kamera: monoton nach rechts (kein Backtracking).
+         * Sichtbare Weltbreite = winW/gS; der Spieler bleibt bei 35% des Fensters. */
+        double target = P.x - (winW / gS) * 0.35;
         if (target > camX) camX = target;
 
         if (dt > 0) {

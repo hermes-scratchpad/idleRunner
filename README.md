@@ -34,6 +34,22 @@ Voraussetzungen: gcc, make, SDL2, SDL2_image (pkg-config). Getestet mit gcc 14.2
 Test-Hooks per env: `IDLE_RUNNER_NOAI=1`, `IDLE_RUNNER_DEBUG=1`, `IDLE_RUNNER_PROBE=1`
 (probed die Spaltenhöhen unter dem Spieler auf der Konsole).
 
+## Fenstergröße: Höhen-Skalierung + Generierungsgrenze
+
+Das Spiel skaliert **uniform mit der Fensterhöhe**: `gS = winH / 720`
+(bei 720 px Höhe ist alles 1:1, bei 1440 px alles 2x). Alle
+Welt->Bildschirm-Umrechnungen laufen über `SC()`/`SWY()` in game.c;
+Tiles bleiben quadratisch, Physik/KI/Tile-Pipeline rechnen unverändert
+in Weltpixeln (Gameplay ist auflösungsunabhängig).
+
+In der **Breite** wird einfach erweitert, wie bisher: sichtbar sind
+`winW / gS` Weltpixel; ein breiteres Fenster zeigt mehr Welt.
+Die rechte **Generierungsgrenze folgt der Fensterbreite live**:
+`TileManager_SetViewW(winW)` wird aufgerufen, sobald sich die Breite
+ändert; der Manager liest `viewW` atomar in jedem `ensure_range()`.
+Damit gibt es auch bei >2000 px Breite (oder Live-Resize) keinen
+"nicht generierten" Rand mehr.
+
 ## Architektur (Thread-Safety)
 
     Hauptthread (Simulation + Rendern)
